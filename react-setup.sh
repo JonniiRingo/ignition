@@ -8,6 +8,22 @@ REPO_NAME=$(basename "$PROJECT_DIR")
 echo "Navigating into project directory..."
 cd "$PROJECT_DIR" || exit
 
+# Detect existing Next.js or prompt if Vite is relevant
+IS_NEXT=false
+if [ -f "package.json" ] && grep -q '"next"' package.json; then
+    IS_NEXT=true
+    echo "Detected Next.js project. Skipping Vite (Next.js uses its own bundler)."
+elif [ -f "next.config.js" ] || [ -f "next.config.mjs" ] || [ -f "next.config.ts" ]; then
+    IS_NEXT=true
+    echo "Detected Next.js config. Skipping Vite (Next.js uses its own bundler)."
+else
+    read -r -p "No Next.js detected. Is this a Vite/React project? (y/n): " IS_VITE
+    if [[ "$IS_VITE" =~ ^[Yy]$ ]] && [ ! -f "package.json" ]; then
+        echo "Scaffolding Vite React app in current directory..."
+        npm create vite@latest . -- --template react
+    fi
+fi
+
 # Step 2: Remove old node modules
 echo "Cleaning up old node modules..."
 rm -rf node_modules
@@ -84,8 +100,10 @@ fi
 # Step 6: Install or update dependencies
 echo "Installing or updating dependencies..."
 
-# Install the latest versions of React and React-DOM explicitly
-npm install react@latest react-dom@latest
+if [ "$IS_NEXT" = false ]; then
+    # Install the latest versions of React and React-DOM explicitly for non-Next setups
+    npm install react@latest react-dom@latest
+fi
 
 npm install
 
@@ -96,6 +114,7 @@ git commit -m "Initial commit with updated dependencies and setup"
 
 # Step 8: Push changes to remote repository
 echo "Pushing changes to remote repository..."
+git branch -M main
 git push -u origin main
 
 if [ $? -eq 0 ]; then
@@ -106,11 +125,7 @@ else
 fi
 
 # Step 9: Start the development server
-echo "Starting React development server..."
+echo "Starting development server..."
 npm run dev || npm start
 
 echo "Project setup complete. Your project is running!"
-
-
-# Create an alias for short command.
-alias reactsetup="bash /Users/jonathansamuels/Web\ Development\ Projects/Projects-Setup/react-setups/react-setup.sh"
