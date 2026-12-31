@@ -1,21 +1,33 @@
 #!/bin/bash
 
-# Get the name of the current directory
+# Get the name of the starting directory
+START_DIR="$PWD"
+cd "$START_DIR" || exit
+
+# Step 1: Detect Next.js at current level or 1 level deep, and cd into it before anything else
+IS_NEXT=false
+if [ -f "package.json" ] && grep -q '"next"' package.json || [ -f "next.config.js" ] || [ -f "next.config.mjs" ] || [ -f "next.config.ts" ]; then
+    IS_NEXT=true
+else
+    for dir in */; do
+        [ -d "$dir" ] || continue
+        if { [ -f "${dir}package.json" ] && grep -q '"next"' "${dir}package.json"; } || [ -f "${dir}next.config.js" ] || [ -f "${dir}next.config.mjs" ] || [ -f "${dir}next.config.ts" ]; then
+            echo "Found Next.js app in ${dir%/}. Entering..."
+            cd "$dir" || exit
+            IS_NEXT=true
+            break
+        fi
+    done
+fi
+
 PROJECT_DIR="$PWD"
 REPO_NAME=$(basename "$PROJECT_DIR")
+# Strip diacritics / non-ASCII for GitHub repo naming if needed (e.g., Soigné -> Soigne)
+GH_REPO_NAME=$(LC_ALL=C printf '%s' "$REPO_NAME" | tr -cd 'A-Za-z0-9._-')
+[ -z "$GH_REPO_NAME" ] && GH_REPO_NAME="app"
 
-# Step 1: Navigate into the project directory (optional if running in the project directory)
-echo "Navigating into project directory..."
-cd "$PROJECT_DIR" || exit
-
-# Detect existing Next.js or prompt if Vite is relevant
-IS_NEXT=false
-if [ -f "package.json" ] && grep -q '"next"' package.json; then
-    IS_NEXT=true
-    echo "Detected Next.js project. Skipping Vite (Next.js uses its own bundler)."
-elif [ -f "next.config.js" ] || [ -f "next.config.mjs" ] || [ -f "next.config.ts" ]; then
-    IS_NEXT=true
-    echo "Detected Next.js config. Skipping Vite (Next.js uses its own bundler)."
+if [ "$IS_NEXT" = true ]; then
+    echo "Detected Next.js project at $PROJECT_DIR. Skipping Vite."
 else
     read -r -p "No Next.js detected. Is this a Vite/React project? (y/n): " IS_VITE
     if [[ "$IS_VITE" =~ ^[Yy]$ ]] && [ ! -f "package.json" ]; then
@@ -81,20 +93,23 @@ fi
 
 # Step 5: Check if the repository exists on GitHub
 echo "Checking if the repository exists on GitHub..."
-if ! gh repo view "$REPO_NAME" > /dev/null 2>&1; then
+if ! gh repo view "$GH_REPO_NAME" > /dev/null 2>&1; then
     echo "Repository does not exist on GitHub. Creating..."
-    gh repo create "$REPO_NAME" --public
+    gh repo create "$GH_REPO_NAME" --public
     if [ $? -eq 0 ]; then
-        echo "Remote repository created successfully."
-        git remote add origin git@github.com:JonniiRingo/"$REPO_NAME".git
-        echo "Remote repository added successfully."
+        ACTUAL_URL=$(gh repo view "$GH_REPO_NAME" --json sshUrl -q .sshUrl 2>/dev/null)
+        [ -z "$ACTUAL_URL" ] && ACTUAL_URL="git@github.com:JonniiRingo/${GH_REPO_NAME}.git"
+        git remote add origin "$ACTUAL_URL" 2>/dev/null || git remote set-url origin "$ACTUAL_URL"
+        echo "Remote repository added: $ACTUAL_URL"
     else
         echo "Failed to create remote repository."
         exit 1
     fi
 else
     echo "Repository already exists on GitHub."
-    git remote set-url origin git@github.com:JonniiRingo/"$REPO_NAME".git
+    ACTUAL_URL=$(gh repo view "$GH_REPO_NAME" --json sshUrl -q .sshUrl 2>/dev/null)
+    [ -z "$ACTUAL_URL" ] && ACTUAL_URL="git@github.com:JonniiRingo/${GH_REPO_NAME}.git"
+    git remote set-url origin "$ACTUAL_URL"
 fi
 
 # Step 6: Install or update dependencies
